@@ -28,6 +28,21 @@ body { position: relative; }
 #plein { height: 100%; width: 0; background: #f0b830; }
 #tourner { display: none; position: absolute; inset: 0; background: #2f2016; align-items: center; justify-content: center; text-align: center; font-size: 22px; }
 @media (orientation: landscape) and (pointer: coarse) and (max-height: 520px) { #tourner { display: flex; } }
+/* Notes de test (temporaire) */
+#notes { display: none; position: absolute; left: 0; right: 0; top: 0; height: 100%; box-sizing: border-box; background: #2f2016; flex-direction: column;
+	padding: calc(10px + var(--haut)) 13px calc(10px + var(--bas)); }
+#notes.ouvert { display: flex; }
+#notes h1 { margin: 0 0 4px; font-size: 24px; color: #f0b830; }
+#notes p { margin: 0 0 8px; min-height: 2.8em; font-size: 14px; }
+#notes .liste { flex: 1; min-height: 0; overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+#notes section { border: 3px solid #f3e6c4; background: #4a3324; padding: 10px; margin: 0 0 10px; box-shadow: inset 0 -4px #38261a; }
+#notes h2 { margin: 0 0 8px; font-size: 18px; }
+#notes .avis, #notes .actions { display: flex; gap: 8px; }
+#notes button { flex: 1; min-height: 46px; padding: 4px; border: 3px solid #f3e6c4; border-radius: 0; background: #2f2016; color: #f3e6c4; font: bold 15px/1.15 ui-monospace, Menlo, monospace; touch-action: manipulation; }
+#notes button.choisi, #notes button.envoyer { background: #f0b830; color: #2f2016; }
+#notes textarea { display: block; width: 100%; box-sizing: border-box; min-height: 74px; margin-top: 8px; padding: 8px; border: 3px solid #1c1420; border-radius: 0; background: #f3e6c4; color: #1c1420;
+	font: 16px/1.35 ui-monospace, Menlo, monospace; resize: none; -webkit-user-select: text; user-select: text; touch-action: pan-y; }
+#notes .actions { padding-top: 10px; }
 </style>
 <script>
 const enAppli = navigator.standalone === true || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
@@ -44,6 +59,8 @@ document.documentElement.classList.toggle('appli', enAppli);
 	<img src="index.png" alt="">
 	<div id="bas"><div id="barre"><div id="plein"></div></div><div id="message">Chargement...</div></div>
 </div>
+<div id="notes"><h1>Notes de test</h1><p id="notes-info"></p><div class="liste"></div>
+	<div class="actions"><button id="notes-fermer">Fermer</button><button id="notes-copier">Copier</button><button id="notes-envoyer" class="envoyer">Envoyer</button></div></div>
 <div id="tourner">Tournez le téléphone<br>pour jouer debout</div>
 <script>
 // --- Son : iOS n'autorise le son qu'après un toucher, et le coupe quand on quitte la page ---
@@ -113,21 +130,114 @@ document.addEventListener('visibilitychange', () => {
 	demandes.clear();
 });
 
+// --- Notes de test, le temps du développement ---
+// Gardées dans l'iPhone. « Envoyer » ouvre GitHub avec le texte prêt : rien ne part sans la validation du joueur.
+const notes = (() => {
+	const DEPOT = 'https://github.com/CodeCamps13/jeudefender/issues/new';
+	const CLE = 'notes_de_test';
+	const AVIS = ['Trop facile', 'Bien', 'Trop dure'];
+	const INFO = 'Enregistrées toutes seules. Envoyer ouvre GitHub, où tout le monde peut les lire.';
+	const boite = document.getElementById('notes');
+	const liste = boite.querySelector('.liste');
+	const info = document.getElementById('notes-info');
+	let cartes = [];
+	let prises = {};
+	const garder = () => {
+		try { localStorage.setItem(CLE, JSON.stringify(prises)); info.textContent = INFO; } catch (e) { info.textContent = 'Attention : ces notes ne peuvent pas être gardées ici. Copiez-les avant de fermer.'; }
+	};
+	const texte = () => cartes.map((carte, i) => {
+		const note = prises[carte.cle] || {};
+		if (!note.avis && !(note.texte || '').trim()) { return ''; }
+		return '**' + (i + 1) + '. ' + carte.nom + '** : ' + (note.avis || 'sans avis') + ' (' + carte.record + ')\n' + (note.texte || '').trim();
+	}).filter((t) => t).join('\n\n');
+	const copier = async () => {
+		try { await navigator.clipboard.writeText(texte()); return true; } catch (e) { return false; }
+	};
+	function afficher(choisie) {
+		liste.replaceChildren(...cartes.map((carte, i) => {
+			const note = prises[carte.cle] = prises[carte.cle] || {};
+			const cadre = document.createElement('section');
+			const titre = document.createElement('h2');
+			titre.textContent = (i + 1) + '. ' + carte.nom;
+			const ligne = document.createElement('div');
+			ligne.className = 'avis';
+			for (const avis of AVIS) {
+				const bouton = document.createElement('button');
+				bouton.textContent = avis;
+				bouton.classList.toggle('choisi', note.avis === avis);
+				bouton.addEventListener('click', () => {  // un deuxième appui efface l'avis
+					note.avis = note.avis === avis ? '' : avis;
+					for (const autre of ligne.children) { autre.classList.toggle('choisi', autre.textContent === note.avis); }
+					garder();
+				});
+				ligne.append(bouton);
+			}
+			const zone = document.createElement('textarea');
+			zone.placeholder = 'Ce qui va, ce qui ne va pas...';
+			zone.value = note.texte || '';
+			zone.addEventListener('input', () => { note.texte = zone.value; garder(); });
+			zone.addEventListener('focus', () => setTimeout(() => cadre.scrollIntoView({ block: 'nearest' }), 350));
+			cadre.append(titre, ligne, zone);
+			return cadre;
+		}));
+		liste.scrollTop = choisie > 0 ? liste.children[choisie].offsetTop - liste.offsetTop : 0;
+	}
+	// Le clavier de l'iPhone recouvre la page : les notes n'occupent que ce qui reste visible.
+	function ajuster() {
+		const vue = window.visualViewport;
+		const clavier = vue && boite.contains(document.activeElement) && document.activeElement.tagName === 'TEXTAREA' && vue.height < window.innerHeight - 100;
+		boite.style.height = clavier ? vue.height + 'px' : '';
+		boite.style.top = clavier ? vue.offsetTop + window.scrollY + 'px' : '';
+	}
+	if (window.visualViewport) { for (const moment of ['resize', 'scroll']) { window.visualViewport.addEventListener(moment, ajuster); } }
+	document.getElementById('notes-fermer').addEventListener('click', () => {
+		if (document.activeElement) { document.activeElement.blur(); }
+		boite.classList.remove('ouvert');
+		ajuster();
+		window.scrollTo(0, 0);
+		document.getElementById('canvas').focus();
+	});
+	document.getElementById('notes-copier').addEventListener('click', async () => {
+		if (!texte()) { info.textContent = 'Rien à copier : aucune note pour le moment.'; return; }
+		info.textContent = await copier() ? 'Notes copiées : vous pouvez les coller où vous voulez.' : 'L\'iPhone a refusé la copie.';
+	});
+	document.getElementById('notes-envoyer').addEventListener('click', () => {
+		if (!texte()) { info.textContent = 'Rien à envoyer : aucune note pour le moment.'; return; }
+		const adresse = (corps) => DEPOT + '?title=' + encodeURIComponent('Notes de test du ' + new Date().toLocaleDateString('fr-FR')) + '&body=' + encodeURIComponent(corps);
+		const entiere = adresse(texte());
+		const tropLong = entiere.length > 7000;  // GitHub refuse les adresses trop longues
+		copier();
+		window.open(tropLong ? adresse('Collez ici vos notes : elles viennent d\'être copiées.') : entiere, '_blank');
+		info.textContent = tropLong ? 'Notes longues : elles sont copiées, collez-les dans la page GitHub, puis validez.' : 'Sur GitHub, connectez-vous puis validez pour envoyer.';
+	});
+	return {
+		ouvertes: () => boite.classList.contains('ouvert'),
+		ouvrir: (donnees, choisie) => {
+			cartes = JSON.parse(donnees);
+			try { prises = JSON.parse(localStorage.getItem(CLE)) || {}; } catch (e) { prises = {}; }
+			info.textContent = INFO;
+			boite.classList.add('ouvert');
+			afficher(choisie);
+		},
+	};
+})();
+window.ouvrirNotes = notes.ouvrir;
+
 // --- Écran : marges de l'encoche et de la barre d'accueil, et aucun zoom ni défilement ---
 window.bordsEcran = () => {
 	const style = getComputedStyle(document.documentElement);
 	return [parseFloat(style.getPropertyValue('--haut')) || 0, parseFloat(style.getPropertyValue('--bas')) || 0, window.innerHeight].join(';');
 };
 for (const geste of ['gesturestart', 'gesturechange', 'dblclick', 'contextmenu']) {
-	document.addEventListener(geste, (e) => e.preventDefault(), { passive: false });
+	document.addEventListener(geste, (e) => { if (!notes.ouvertes()) { e.preventDefault(); } }, { passive: false });
 }
-document.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+document.addEventListener('touchmove', (e) => { if (!notes.ouvertes()) { e.preventDefault(); } }, { passive: false });
 for (const moment of ['scroll', 'resize']) {
-	window.addEventListener(moment, () => { if (window.scrollY || window.scrollX) { window.scrollTo(0, 0); } });
+	window.addEventListener(moment, () => { if (!notes.ouvertes() && (window.scrollY || window.scrollX)) { window.scrollTo(0, 0); } });
 }
 
 // --- Démarrage ---
-const REGLAGES = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":15242684,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
+const REGLAGES = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":15244136,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
 const message = document.getElementById('message');
 const plein = document.getElementById('plein');
 const surIphone = /iPhone|iPad|iPod/.test(navigator.userAgent);

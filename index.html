@@ -40,8 +40,10 @@ body { position: relative; }
 #notes .avis, #notes .actions { display: flex; gap: 8px; }
 #notes button { flex: 1; min-height: 46px; padding: 4px; border: 3px solid #f3e6c4; border-radius: 0; background: #2f2016; color: #f3e6c4; font: bold 15px/1.15 ui-monospace, Menlo, monospace; touch-action: manipulation; }
 #notes button.choisi, #notes button.envoyer { background: #f0b830; color: #2f2016; }
-#notes textarea { display: block; width: 100%; box-sizing: border-box; min-height: 74px; margin-top: 8px; padding: 8px; border: 3px solid #1c1420; border-radius: 0; background: #f3e6c4; color: #1c1420;
+#notes textarea, #notes input { display: block; width: 100%; box-sizing: border-box; padding: 8px; border: 3px solid #1c1420; border-radius: 0; background: #f3e6c4; color: #1c1420;
 	font: 16px/1.35 ui-monospace, Menlo, monospace; resize: none; -webkit-user-select: text; user-select: text; touch-action: pan-y; }
+#notes textarea { min-height: 190px; margin-top: 8px; }
+#notes input { margin-bottom: 10px; -webkit-appearance: none; }
 #notes .actions { padding-top: 10px; }
 </style>
 <script>
@@ -59,7 +61,7 @@ document.documentElement.classList.toggle('appli', enAppli);
 	<img src="index.png" alt="">
 	<div id="bas"><div id="barre"><div id="plein"></div></div><div id="message">Chargement...</div></div>
 </div>
-<div id="notes"><h1>Notes de test</h1><p id="notes-info"></p><div class="liste"></div>
+<div id="notes"><h1>Notes de test</h1><p id="notes-info"></p><input id="notes-pseudo" type="text" maxlength="24" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Votre pseudo (visible par tous)"><div class="liste"></div>
 	<div class="actions"><button id="notes-fermer">Fermer</button><button id="notes-copier">Copier</button><button id="notes-envoyer" class="envoyer">Envoyer</button></div></div>
 <div id="tourner">Tournez le téléphone<br>pour jouer debout</div>
 <script>
@@ -136,56 +138,69 @@ const notes = (() => {
 	const DEPOT = 'https://github.com/CodeCamps13/jeudefender/issues/new';
 	const CLE = 'notes_de_test';
 	const AVIS = ['Trop facile', 'Bien', 'Trop dure'];
-	const INFO = 'Enregistrées toutes seules. Envoyer ouvre GitHub, où tout le monde peut les lire.';
+	const CLE_PSEUDO = 'notes_pseudo';
 	const boite = document.getElementById('notes');
 	const liste = boite.querySelector('.liste');
 	const info = document.getElementById('notes-info');
+	const pseudo = document.getElementById('notes-pseudo');  // pour savoir de qui viennent les notes
 	let cartes = [];
 	let prises = {};
+	const remplie = (carte) => { const note = prises[carte.cle] || {}; return Boolean(note.avis || (note.texte || '').trim()); };
+	const expliquer = () => {
+		const combien = cartes.filter(remplie).length;
+		info.textContent = combien > 1 ? 'Enregistré. Envoyer réunit vos notes sur ' + combien + ' cartes et ouvre GitHub (public).' : 'Enregistré tout seul. Envoyer ouvre GitHub, où tout le monde peut lire vos notes.';
+	};
 	const garder = () => {
-		try { localStorage.setItem(CLE, JSON.stringify(prises)); info.textContent = INFO; } catch (e) { info.textContent = 'Attention : ces notes ne peuvent pas être gardées ici. Copiez-les avant de fermer.'; }
+		try { localStorage.setItem(CLE, JSON.stringify(prises)); localStorage.setItem(CLE_PSEUDO, pseudo.value); expliquer(); } catch (e) { info.textContent = 'Attention : ces notes ne peuvent pas être gardées ici. Copiez-les avant de fermer.'; }
 	};
 	const texte = () => cartes.map((carte, i) => {
-		const note = prises[carte.cle] || {};
-		if (!note.avis && !(note.texte || '').trim()) { return ''; }
+		if (!remplie(carte)) { return ''; }
+		const note = prises[carte.cle];
 		return '**' + (i + 1) + '. ' + carte.nom + '** : ' + (note.avis || 'sans avis') + ' (' + carte.record + ')\n' + (note.texte || '').trim();
 	}).filter((t) => t).join('\n\n');
-	const copier = async () => {
-		try { await navigator.clipboard.writeText(texte()); return true; } catch (e) { return false; }
+	const signe = () => 'Testeur : ' + pseudo.value.trim() + '\n\n' + texte();
+	const pseudoManque = () => {
+		if (pseudo.value.trim()) { return false; }
+		info.textContent = 'Écrivez d\'abord votre pseudo, pour savoir de qui viennent les notes.';
+		pseudo.focus();
+		return true;
 	};
+	pseudo.addEventListener('input', garder);
+	const copier = async () => {
+		try { await navigator.clipboard.writeText(signe()); return true; } catch (e) { return false; }
+	};
+	// Seulement la carte jouée. Les notes des autres cartes restent gardées et partent avec.
 	function afficher(choisie) {
-		liste.replaceChildren(...cartes.map((carte, i) => {
-			const note = prises[carte.cle] = prises[carte.cle] || {};
-			const cadre = document.createElement('section');
-			const titre = document.createElement('h2');
-			titre.textContent = (i + 1) + '. ' + carte.nom;
-			const ligne = document.createElement('div');
-			ligne.className = 'avis';
-			for (const avis of AVIS) {
-				const bouton = document.createElement('button');
-				bouton.textContent = avis;
-				bouton.classList.toggle('choisi', note.avis === avis);
-				bouton.addEventListener('click', () => {  // un deuxième appui efface l'avis
-					note.avis = note.avis === avis ? '' : avis;
-					for (const autre of ligne.children) { autre.classList.toggle('choisi', autre.textContent === note.avis); }
-					garder();
-				});
-				ligne.append(bouton);
-			}
-			const zone = document.createElement('textarea');
-			zone.placeholder = 'Ce qui va, ce qui ne va pas...';
-			zone.value = note.texte || '';
-			zone.addEventListener('input', () => { note.texte = zone.value; garder(); });
-			zone.addEventListener('focus', () => setTimeout(() => cadre.scrollIntoView({ block: 'nearest' }), 350));
-			cadre.append(titre, ligne, zone);
-			return cadre;
-		}));
-		liste.scrollTop = choisie > 0 ? liste.children[choisie].offsetTop - liste.offsetTop : 0;
+		const carte = cartes[choisie];
+		const note = prises[carte.cle] = prises[carte.cle] || {};
+		const cadre = document.createElement('section');
+		const titre = document.createElement('h2');
+		titre.textContent = (choisie + 1) + '. ' + carte.nom;
+		const ligne = document.createElement('div');
+		ligne.className = 'avis';
+		for (const avis of AVIS) {
+			const bouton = document.createElement('button');
+			bouton.textContent = avis;
+			bouton.classList.toggle('choisi', note.avis === avis);
+			bouton.addEventListener('click', () => {  // un deuxième appui efface l'avis
+				note.avis = note.avis === avis ? '' : avis;
+				for (const autre of ligne.children) { autre.classList.toggle('choisi', autre.textContent === note.avis); }
+				garder();
+			});
+			ligne.append(bouton);
+		}
+		const zone = document.createElement('textarea');
+		zone.placeholder = 'Ce qui va, ce qui ne va pas...';
+		zone.value = note.texte || '';
+		zone.addEventListener('input', () => { note.texte = zone.value; garder(); });
+		zone.addEventListener('focus', () => setTimeout(() => cadre.scrollIntoView({ block: 'nearest' }), 350));
+		cadre.append(titre, ligne, zone);
+		liste.replaceChildren(cadre);
 	}
 	// Le clavier de l'iPhone recouvre la page : les notes n'occupent que ce qui reste visible.
 	function ajuster() {
 		const vue = window.visualViewport;
-		const clavier = vue && boite.contains(document.activeElement) && document.activeElement.tagName === 'TEXTAREA' && vue.height < window.innerHeight - 100;
+		const clavier = vue && boite.contains(document.activeElement) && /TEXTAREA|INPUT/.test(document.activeElement.tagName) && vue.height < window.innerHeight - 100;
 		boite.style.height = clavier ? vue.height + 'px' : '';
 		boite.style.top = clavier ? vue.offsetTop + window.scrollY + 'px' : '';
 	}
@@ -199,12 +214,14 @@ const notes = (() => {
 	});
 	document.getElementById('notes-copier').addEventListener('click', async () => {
 		if (!texte()) { info.textContent = 'Rien à copier : aucune note pour le moment.'; return; }
+		if (pseudoManque()) { return; }
 		info.textContent = await copier() ? 'Notes copiées : vous pouvez les coller où vous voulez.' : 'L\'iPhone a refusé la copie.';
 	});
 	document.getElementById('notes-envoyer').addEventListener('click', () => {
 		if (!texte()) { info.textContent = 'Rien à envoyer : aucune note pour le moment.'; return; }
-		const adresse = (corps) => DEPOT + '?title=' + encodeURIComponent('Notes de test du ' + new Date().toLocaleDateString('fr-FR')) + '&body=' + encodeURIComponent(corps);
-		const entiere = adresse(texte());
+		if (pseudoManque()) { return; }
+		const adresse = (corps) => DEPOT + '?title=' + encodeURIComponent('Notes de ' + pseudo.value.trim() + ' du ' + new Date().toLocaleDateString('fr-FR')) + '&body=' + encodeURIComponent(corps);
+		const entiere = adresse(signe());
 		const tropLong = entiere.length > 7000;  // GitHub refuse les adresses trop longues
 		copier();
 		window.open(tropLong ? adresse('Collez ici vos notes : elles viennent d\'être copiées.') : entiere, '_blank');
@@ -215,7 +232,8 @@ const notes = (() => {
 		ouvrir: (donnees, choisie) => {
 			cartes = JSON.parse(donnees);
 			try { prises = JSON.parse(localStorage.getItem(CLE)) || {}; } catch (e) { prises = {}; }
-			info.textContent = INFO;
+			pseudo.value = localStorage.getItem(CLE_PSEUDO) || '';
+			expliquer();
 			boite.classList.add('ouvert');
 			afficher(choisie);
 		},
@@ -237,7 +255,7 @@ for (const moment of ['scroll', 'resize']) {
 }
 
 // --- Démarrage ---
-const REGLAGES = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":15244136,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
+const REGLAGES = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":15244216,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
 const message = document.getElementById('message');
 const plein = document.getElementById('plein');
 const surIphone = /iPhone|iPad|iPod/.test(navigator.userAgent);

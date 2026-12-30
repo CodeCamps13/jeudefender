@@ -48,6 +48,10 @@ document.documentElement.classList.toggle('appli', enAppli);
 <script>
 // --- Son : iOS n'autorise le son qu'après un toucher, et le coupe quand on quitte la page ---
 const sons = [];
+const horloges = new Map();  // son -> { temps, heure } : où en était son horloge
+const figes = new Map();  // son -> temps où son horloge s'est arrêtée
+const demandes = new Map();  // son -> heure du premier réveil resté sans effet
+const enCours = new Set();
 let aReveiller = false;
 for (const nom of ['AudioContext', 'webkitAudioContext']) {
 	const Original = window[nom];
@@ -55,12 +59,42 @@ for (const nom of ['AudioContext', 'webkitAudioContext']) {
 		window[nom] = class extends Original { constructor(...a) { super(...a); sons.push(this); } };
 	}
 }
+// Après une alarme, un appel ou un verrouillage, iOS dit parfois « en marche » alors que plus rien ne sort :
+// l'horloge du son n'avance plus. Voir https://bugs.webkit.org/show_bug.cgi?id=263627
+setInterval(() => {
+	for (const son of sons) {
+		const maintenant = performance.now();
+		const avant = horloges.get(son);
+		if (document.hidden || son.state !== 'running') {
+			horloges.delete(son);
+			figes.delete(son);
+		} else if (!avant || maintenant - avant.heure > 900) {
+			if (avant && avant.temps === son.currentTime) { figes.set(son, avant.temps); } else { figes.delete(son); }
+			horloges.set(son, { temps: son.currentTime, heure: maintenant });
+		}
+	}
+}, 1000);
+// Éteindre puis rallumer : le seul moyen de débloquer iOS. Il laisse parfois l'arrêt sans réponse, d'où la limite de temps.
+async function relancer(son) {
+	if (enCours.has(son)) { return; }
+	enCours.add(son);
+	await Promise.race([son.suspend().catch(() => {}), new Promise((fini) => setTimeout(fini, 300))]);
+	enCours.delete(son);
+	horloges.delete(son);
+	figes.delete(son);
+	son.resume().catch(() => {});
+}
 function reveiller() {
 	for (const son of sons) {
-		if (aReveiller && son.state === 'running') {  // iOS croit parfois jouer alors qu'on n'entend plus rien
-			son.suspend().then(() => son.resume()).catch(() => {});
-		} else if (son.state !== 'running') {
+		if (son.state === 'running') {
+			demandes.delete(son);
+			if (aReveiller || figes.get(son) === son.currentTime) { relancer(son); }
+		} else if (!demandes.has(son)) {
+			demandes.set(son, performance.now());
 			son.resume().catch(() => {});
+		} else if (performance.now() - demandes.get(son) > 500) {  // un premier toucher n'a pas suffi
+			demandes.set(son, performance.now());
+			relancer(son);
 		}
 	}
 	aReveiller = false;
@@ -76,6 +110,7 @@ document.addEventListener('visibilitychange', () => {
 	} else {
 		sons.forEach((son) => son.resume().catch(() => {}));
 	}
+	demandes.clear();
 });
 
 // --- Écran : marges de l'encoche et de la barre d'accueil, et aucun zoom ni défilement ---

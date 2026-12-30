@@ -44,6 +44,7 @@ body { position: relative; }
 	font: 16px/1.35 ui-monospace, Menlo, monospace; resize: none; -webkit-user-select: text; user-select: text; touch-action: pan-y; }
 #notes textarea { height: clamp(96px, 16vh, 190px); margin-top: 8px; }
 #notes input { margin-bottom: 10px; -webkit-appearance: none; }
+#notes .jointe { min-height: 0; margin-top: 6px; font-size: 13px; color: #f0b830; }
 #notes .actions { padding-top: 10px; }
 @media (max-height: 600px) { #notes h1 { display: none; } }
 </style>
@@ -157,7 +158,8 @@ const notes = (() => {
 	const texte = () => cartes.map((carte, i) => {
 		if (!remplie(carte)) { return ''; }
 		const note = prises[carte.cle];
-		return '**' + (i + 1) + '. ' + carte.nom + '** : ' + (note.avis || 'sans avis') + ' (' + carte.record + ')\n' + (note.texte || '').trim();
+		return ['**' + (i + 1) + '. ' + carte.nom + '** : ' + (note.avis || 'sans avis') + ' (' + carte.record + ')', (note.texte || '').trim(),
+			note.partie ? '```\n' + note.partie.detail + '\n```' : ''].filter((t) => t).join('\n');
 	}).filter((t) => t).join('\n\n');
 	const signe = () => 'Testeur : ' + pseudo.value.trim() + '\n\n' + texte();
 	const pseudoManque = () => {
@@ -195,6 +197,12 @@ const notes = (() => {
 		zone.value = note.texte || '';
 		zone.addEventListener('input', () => { note.texte = zone.value; garder(); });
 		cadre.append(titre, ligne, zone);
+		if (note.partie) {
+			const jointe = document.createElement('p');
+			jointe.className = 'jointe';
+			jointe.textContent = note.partie.resume;
+			cadre.append(jointe);
+		}
 		liste.replaceChildren(cadre);
 	}
 	// Le clavier de l'iPhone fait remonter la page. Les champs sont tous assez hauts pour rester visibles au-dessus de lui :
@@ -236,11 +244,18 @@ const notes = (() => {
 		window.open(tropLong ? adresse('Collez ici vos notes : elles viennent d\'être copiées.') : entiere, '_blank');
 		info.textContent = tropLong ? 'Notes longues : elles sont copiées, collez-les dans la page GitHub, puis validez.' : 'Sur GitHub, connectez-vous puis validez pour envoyer.';
 	});
+	const relire = () => { try { prises = JSON.parse(localStorage.getItem(CLE)) || {}; } catch (e) { prises = {}; } };
 	return {
+		// Appelée par le jeu : l'état de la partie part avec la note de sa carte.
+		garderPartie: (cle, partie) => {
+			relire();
+			prises[cle] = { ...prises[cle], partie: JSON.parse(partie) };
+			try { localStorage.setItem(CLE, JSON.stringify(prises)); } catch (e) { console.error(e); }
+		},
 		ouvertes: () => boite.classList.contains('ouvert'),
 		ouvrir: (donnees, choisie) => {
 			cartes = JSON.parse(donnees);
-			try { prises = JSON.parse(localStorage.getItem(CLE)) || {}; } catch (e) { prises = {}; }
+			relire();
 			pseudo.value = localStorage.getItem(CLE_PSEUDO) || '';
 			expliquer();
 			boite.style.height = document.documentElement.getBoundingClientRect().height + 'px';  // ne rétrécit pas avec le clavier
@@ -250,6 +265,7 @@ const notes = (() => {
 	};
 })();
 window.ouvrirNotes = notes.ouvrir;
+window.garderPartie = notes.garderPartie;
 
 // --- Écran : marges de l'encoche et de la barre d'accueil, et aucun zoom ni défilement ---
 window.bordsEcran = () => {
@@ -265,7 +281,7 @@ for (const moment of ['scroll', 'resize']) {
 }
 
 // --- Démarrage ---
-const REGLAGES = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":15244216,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
+const REGLAGES = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":15246088,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
 const message = document.getElementById('message');
 const plein = document.getElementById('plein');
 const surIphone = /iPhone|iPad|iPod/.test(navigator.userAgent);

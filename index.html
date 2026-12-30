@@ -32,9 +32,9 @@ body { position: relative; }
 #notes { display: none; position: absolute; left: 0; right: 0; top: 0; height: 100%; box-sizing: border-box; background: #2f2016; flex-direction: column;
 	padding: calc(10px + var(--haut)) 13px calc(10px + var(--bas)); }
 #notes.ouvert { display: flex; }
-#notes h1 { margin: 0 0 4px; font-size: 24px; color: #f0b830; }
-#notes p { margin: 0 0 8px; min-height: 2.8em; font-size: 14px; }
-#notes .liste { flex: 1; min-height: 0; overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+#notes h1 { margin: 0 0 8px; font-size: 24px; color: #f0b830; }
+#notes p { margin: 0; min-height: 2.8em; font-size: 14px; }
+#notes .liste { flex: 0 1 auto; min-height: 0; overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 #notes section { border: 3px solid #f3e6c4; background: #4a3324; padding: 10px; margin: 0 0 10px; box-shadow: inset 0 -4px #38261a; }
 #notes h2 { margin: 0 0 8px; font-size: 18px; }
 #notes .avis, #notes .actions { display: flex; gap: 8px; }
@@ -42,9 +42,10 @@ body { position: relative; }
 #notes button.choisi, #notes button.envoyer { background: #f0b830; color: #2f2016; }
 #notes textarea, #notes input { display: block; width: 100%; box-sizing: border-box; padding: 8px; border: 3px solid #1c1420; border-radius: 0; background: #f3e6c4; color: #1c1420;
 	font: 16px/1.35 ui-monospace, Menlo, monospace; resize: none; -webkit-user-select: text; user-select: text; touch-action: pan-y; }
-#notes textarea { min-height: 190px; margin-top: 8px; }
+#notes textarea { height: clamp(96px, 16vh, 190px); margin-top: 8px; }
 #notes input { margin-bottom: 10px; -webkit-appearance: none; }
 #notes .actions { padding-top: 10px; }
+@media (max-height: 600px) { #notes h1 { display: none; } }
 </style>
 <script>
 const enAppli = navigator.standalone === true || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
@@ -61,7 +62,7 @@ document.documentElement.classList.toggle('appli', enAppli);
 	<img src="index.png" alt="">
 	<div id="bas"><div id="barre"><div id="plein"></div></div><div id="message">Chargement...</div></div>
 </div>
-<div id="notes"><h1>Notes de test</h1><p id="notes-info"></p><input id="notes-pseudo" type="text" maxlength="24" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Votre pseudo (visible par tous)"><div class="liste"></div>
+<div id="notes"><h1>Notes de test</h1><input id="notes-pseudo" type="text" maxlength="24" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Votre pseudo (visible par tous)"><div class="liste"></div><p id="notes-info"></p>
 	<div class="actions"><button id="notes-fermer">Fermer</button><button id="notes-copier">Copier</button><button id="notes-envoyer" class="envoyer">Envoyer</button></div></div>
 <div id="tourner">Tournez le téléphone<br>pour jouer debout</div>
 <script>
@@ -193,22 +194,30 @@ const notes = (() => {
 		zone.placeholder = 'Ce qui va, ce qui ne va pas...';
 		zone.value = note.texte || '';
 		zone.addEventListener('input', () => { note.texte = zone.value; garder(); });
-		zone.addEventListener('focus', () => setTimeout(() => cadre.scrollIntoView({ block: 'nearest' }), 350));
 		cadre.append(titre, ligne, zone);
 		liste.replaceChildren(cadre);
 	}
-	// Le clavier de l'iPhone recouvre la page : les notes n'occupent que ce qui reste visible.
-	function ajuster() {
-		const vue = window.visualViewport;
-		const clavier = vue && boite.contains(document.activeElement) && /TEXTAREA|INPUT/.test(document.activeElement.tagName) && vue.height < window.innerHeight - 100;
-		boite.style.height = clavier ? vue.height + 'px' : '';
-		boite.style.top = clavier ? vue.offsetTop + window.scrollY + 'px' : '';
+	// Le clavier de l'iPhone fait remonter la page. Les champs sont tous assez hauts pour rester visibles au-dessus de lui :
+	// on empêche donc ce mouvement, et on remet la page en place si l'iPhone la déplace quand même.
+	function tenir() {
+		if (boite.classList.contains('ouvert') && (window.scrollY || window.scrollX || (window.visualViewport && window.visualViewport.offsetTop))) { window.scrollTo(0, 0); }
 	}
-	if (window.visualViewport) { for (const moment of ['resize', 'scroll']) { window.visualViewport.addEventListener(moment, ajuster); } }
+	if (window.visualViewport) { for (const moment of ['resize', 'scroll']) { window.visualViewport.addEventListener(moment, tenir); } }
+	boite.addEventListener('focusin', () => { for (const delai of [0, 100, 300, 600]) { setTimeout(tenir, delai); } });
+	let glisse = false;
+	boite.addEventListener('touchstart', () => { glisse = false; }, { passive: true });
+	boite.addEventListener('touchmove', () => { glisse = true; }, { passive: true });
+	boite.addEventListener('touchend', (e) => {
+		const champ = e.target;
+		if (glisse || !champ.matches('textarea, input') || champ === document.activeElement) { return; }
+		e.preventDefault();
+		champ.focus({ preventScroll: true });
+		champ.setSelectionRange(champ.value.length, champ.value.length);
+	}, { passive: false });
 	document.getElementById('notes-fermer').addEventListener('click', () => {
 		if (document.activeElement) { document.activeElement.blur(); }
 		boite.classList.remove('ouvert');
-		ajuster();
+		boite.style.height = '';
 		window.scrollTo(0, 0);
 		document.getElementById('canvas').focus();
 	});
@@ -234,6 +243,7 @@ const notes = (() => {
 			try { prises = JSON.parse(localStorage.getItem(CLE)) || {}; } catch (e) { prises = {}; }
 			pseudo.value = localStorage.getItem(CLE_PSEUDO) || '';
 			expliquer();
+			boite.style.height = document.documentElement.getBoundingClientRect().height + 'px';  // ne rétrécit pas avec le clavier
 			boite.classList.add('ouvert');
 			afficher(choisie);
 		},
@@ -251,7 +261,7 @@ for (const geste of ['gesturestart', 'gesturechange', 'dblclick', 'contextmenu']
 }
 document.addEventListener('touchmove', (e) => { if (!notes.ouvertes()) { e.preventDefault(); } }, { passive: false });
 for (const moment of ['scroll', 'resize']) {
-	window.addEventListener(moment, () => { if (!notes.ouvertes() && (window.scrollY || window.scrollX)) { window.scrollTo(0, 0); } });
+	window.addEventListener(moment, () => { if (window.scrollY || window.scrollX) { window.scrollTo(0, 0); } });
 }
 
 // --- Démarrage ---

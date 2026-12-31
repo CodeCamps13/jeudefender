@@ -4,7 +4,7 @@
 // Incrementing CACHE_VERSION will kick off the install event and force
 // previously cached resources to be updated from the network.
 /** @type {string} */
-const CACHE_VERSION = '1798673532|3889604';
+const CACHE_VERSION = '1798677250|3572762';
 /** @type {string} */
 const CACHE_PREFIX = 'JeuDefender-sw-cache-';
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
